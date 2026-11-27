@@ -1,0 +1,28 @@
+# 本地归档与操作系统文件
+本地临时文件-local-only/
+.DS_Store
+._*
+Thumbs.db
+
+# Office 临时锁文件
+~$*
+.~*
+
+# Python 缓存与环境
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 编辑器与会话文件
+.idea/
+.vscode/
+.Rhistory
+*.swp
+
+# 本地凭据
+.env
+.env.*
+!.env.example
+*.pem
+*.key

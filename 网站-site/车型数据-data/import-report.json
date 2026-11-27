@@ -1,0 +1,15 @@
+{
+  "version": "04106f0a458766cd191d0157089821f507665bbf6839a412d7f226950a379550",
+  "generatedAt": "2026-11-27T13:41:12.900572+00:00",
+  "configCount": 786,
+  "seriesCount": 187,
+  "brandCount": 31,
+  "dateFrom": "2026-11-18",
+  "dateTo": "2026-11-18",
+  "rangeCoverage": {
+    "CLTC": 641,
+    "WLTC": 204,
+    "NEDC": 4
+  },
+  "importErrors": []
+}
