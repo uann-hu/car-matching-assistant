@@ -90,7 +90,7 @@ export function matchCars(cars, input, catalog = 'family') {
   }
   return {matching,groups:[...groups.values()],coverage,rangeActive,accelerationActive,accelerationCoverage};
 }
-export const money = yuan => (yuan/10000).toFixed(2).replace(/\.?0+$/,'');
+export const money = yuan => Number.isFinite(yuan) ? (yuan/10000).toFixed(2).replace(/\.?0+$/,'') : '未公布';
 export function reasons(car,input) {
   const text = [`该配置指导价${money(car.priceYuan)}万元，在${input.budget}万元预算内，差额${money(Math.round(input.budget*10000)-car.priceYuan)}万元。`];
   if (input.power!=='any') text.push(`动力为${car.powerRaw}，符合你的${powerNames[input.power]}选择。`);
@@ -120,10 +120,10 @@ export function searchCars(cars, keyword = '', brand = '') {
   const tokens = keyword.trim().split(/\s+/u).map(normalizeSearch).filter(Boolean);
   const matching = cars.filter(car => {
     if (brand && car.brand !== brand) return false;
-    const text = normalizeSearch(`${car.brand} ${car.model} ${car.trim} ${car.performanceSeries || ''}`);
+    const text = normalizeSearch(`${car.brand} ${car.model} ${car.trim} ${car.performanceSeries || ''} ${car.searchAliases || ''}`);
     return tokens.every(token => text.includes(token));
   });
-  matching.sort((a,b) => compareText(a.brand,b.brand) || compareText(a.model,b.model) || a.priceYuan-b.priceYuan || compareText(a.id,b.id));
+  matching.sort((a,b) => compareText(a.brand,b.brand) || compareText(a.model,b.model) || (a.priceYuan ?? Infinity)-(b.priceYuan ?? Infinity) || compareText(a.id,b.id));
   const groups = new Map();
   for (const car of matching) {
     if (!groups.has(car.seriesId)) groups.set(car.seriesId,[]);

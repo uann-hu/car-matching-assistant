@@ -8,9 +8,9 @@ export function readSelection(storage) {
   } catch { return {saved:[],compare:[]}; }
 }
 export function comparisonRows(cars) {
-  const rawFields = ['车长（mm）','车宽（mm）','车高（mm）','轴距（mm）','后备厢容积原文（L）','后备厢测量条件','最大功率（kW）','系统综合功率（kW）','电动机总功率（kW）','最大扭矩（N·m）','官方0-100km/h加速（s）','加速条件原文','WLTP纯电续航（km）','快充时间（分钟）','快充起始电量（%）','快充结束电量（%）','快充条件原文','主动刹车AEB','巡航系统','泊车影像','前排座椅加热','前排座椅通风','后排座椅加热','后排座椅通风','座椅功能原文'];
+  const rawFields = ['配置核验说明','车长（mm）','车宽（mm）','车高（mm）','轴距（mm）','后备厢容积原文（L）','后备厢测量条件','最大功率（kW）','系统综合功率（kW）','电动机总功率（kW）','最大扭矩（N·m）','官方0-100km/h加速（s）','加速条件原文','WLTP纯电续航（km）','快充时间（分钟）','快充起始电量（%）','快充结束电量（%）','快充条件原文','主动刹车AEB','巡航系统','泊车影像','前排座椅加热','前排座椅通风','后排座椅加热','后排座椅通风','座椅功能原文'];
   const fields = [
-    ['指导价（万元）',c=>(c.priceYuan/10000).toFixed(2)],['动力',c=>c.powerRaw],['车身',c=>c.body],['标准座位数',c=>c.seats],['在售状态',c=>c.saleStatus],
+    ['指导价（万元）',c=>(Number.isFinite(c.priceYuan) ? (c.priceYuan/10000).toFixed(2) : '未公布')],['动力',c=>c.powerRaw],['车身',c=>c.body],['标准座位数',c=>c.seats],['在售状态',c=>c.saleStatus],
     ['电池租用',c=>c.batteryRental ? '电池租用版，另付租金；金额及条款待确认' : '未标注为电池租用版'],
     ...['CLTC','WLTC','NEDC'].map(s=>[`${s}纯电续航（km）`,c=>c.range?.[s] ?? (c.fieldStates?.[`${s}纯电续航（km）`] === '不适用' ? '不适用' : '未收录')]),
     ...rawFields.map(k=>[k,c=>c.raw?.[k] ?? (c.fieldStates?.[k] === '不适用' ? '不适用' : '未收录')]),['核验日期',c=>c.verifiedDate]
@@ -59,7 +59,7 @@ export function createSelection() {
       const car=pool.get(key), card=el('article',null,'car-card');
       if(!car) {card.append(el('p',`配置暂不可用（${key}），${partial ? '部分资料加载失败，请刷新重试' : '可能已从资料库移除'}。`),button('移除此收藏',()=>removeMissing('saved',key)));}
       else {
-        card.append(el('p',`${car.brand} · ${car.year}年款`,'car-brand'),el('h3',car.model),el('p',car.trim),el('p',`${(car.priceYuan/10000).toFixed(2)}万元 · ${car.powerRaw} · ${car.body} · ${car.seats}座`),actions(car));
+        card.append(el('p',`${car.brand} · ${car.year}年款`,'car-brand'),el('h3',car.model),el('p',car.trim),el('p',`${Number.isFinite(car.priceYuan) ? `${(car.priceYuan/10000).toFixed(2)}万元` : '指导价未公布'} · ${car.powerRaw} · ${car.body} · ${car.seats}座`),actions(car));
         card.append(button('查看完整资料',()=>{window.dispatchEvent(new CustomEvent('selection-open-car',{detail:car}));}));
       }
       saved.append(card);

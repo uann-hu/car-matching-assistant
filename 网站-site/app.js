@@ -1,3 +1,4 @@
+import {mergeCatalogs,catalogLabel,validateCatalog} from './catalog.mjs';
 import {createSelection} from './selection.mjs';
 import {observeReveal} from './motion.mjs';
 import {validate,matchCars,money,reasons,usageNotes,powerNames,useNames,searchCars} from './engine.mjs';
@@ -33,7 +34,8 @@ function detail(car, expanded = false) {
   entries.push(['快充时间',car.fieldStates?.['快充时间（分钟）'] === '不适用' ? '不适用' : chargeTime ? `${chargeTime} 分钟，${start && end ? `${start}%—${end}%` : '充电电量区间未收录'}` : '快充时间未收录']);
   entries.push(['快充条件',raw['快充条件原文'] || (car.fieldStates?.['快充条件原文'] === '不适用' ? '不适用' : '温度及设备条件未收录')]);
   const specs = ['座位选装说明','电池能量（kWh）','电池容量口径','快充功能','快充功率（kW）','WLTC综合油耗（L/100km）','WLTC最低荷电油耗（L/100km）','NEDC最低荷电油耗（L/100km）','CLTC最低荷电油耗（L/100km）','未标标准最低荷电油耗（L/100km）','百公里耗电量（kWh/100km）','电耗测试标准','车长（mm）','车宽（mm）','车高（mm）','轴距（mm）','后备厢容积原文（L）','后备厢测量条件','主动刹车AEB','巡航系统','泊车影像','前排座椅加热','前排座椅通风','后排座椅加热','后排座椅通风','座椅功能原文'];
-  if (car.catalog === 'performance') specs.unshift('性能系列','性能定位','车门数','车身结构原文','最大功率（kW）','系统综合功率（kW）','电动机总功率（kW）','最大扭矩（N·m）','官方0-100km/h加速（s）','加速条件原文','最高车速（km/h）','整备质量（kg）','驱动方式','变速箱','前悬架类型','后悬架类型','可变悬架功能','限滑差速器或差速锁','前制动器类型','后制动器类型','前轮胎规格','后轮胎规格','WLTP纯电续航（km）','收录依据','配置核验说明');
+  if (car.catalog === 'performance') specs.unshift('性能系列','性能定位');
+  if (car.catalog === 'performance' || car.raw['配置核验说明']) specs.unshift('车门数','车身结构原文','最大功率（kW）','系统综合功率（kW）','电动机总功率（kW）','最大扭矩（N·m）','官方0-100km/h加速（s）','加速条件原文','最高车速（km/h）','整备质量（kg）','驱动方式','变速箱','前悬架类型','后悬架类型','可变悬架功能','限滑差速器或差速锁','前制动器类型','后制动器类型','前轮胎规格','后轮胎规格','WLTP纯电续航（km）','收录依据','配置核验说明');
   for (const key of specs) {
     let value = raw[key] ?? (car.fieldStates?.[key] === '不适用' ? '不适用' : '未收录');
     value = String(value);
@@ -214,30 +216,28 @@ function setupFinder(catalog,prefix) {
 const finders = {family:setupFinder('family',''),performance:setupFinder('performance','perf-')};
 
 async function load() {
-  const catalogs = ['family','performance'];
-  const paths = ['./车型数据-data/cars.json','./车型数据-data/performance-cars.json'];
-  const results = await Promise.allSettled(paths.map(async (path,index)=>{
+  const paths = ['./车型数据-data/cars.json','./车型数据-data/performance-cars.json','./车型数据-data/supplemental-cars.json'];
+  const results = await Promise.allSettled(paths.map(async path=>{
     const response = await fetch(path);
     if (!response.ok) throw new Error('数据读取失败');
-    const payload = await response.json();
-    if (!payload.meta || !Array.isArray(payload.cars) || !payload.cars.length || payload.cars.some(car=>!car.id || !car.seriesId || !car.raw || !Number.isInteger(car.priceYuan))) throw new Error('车型数据格式无效');
-    payload.cars = payload.cars.map(car=>({...car,catalog:catalogs[index]}));
-    return payload;
+    return validateCatalog(await response.json());
   }));
   const descriptions = [], missing = [];
   results.forEach((result,index)=>{
-    const catalog = catalogs[index];
-    const label = catalog === 'family' ? '家用车' : '性能车';
-    if (result.status === 'fulfilled') {
-      catalogData[catalog] = result.value;
-      finders[catalog].setData(result.value);
-      descriptions.push(`${label} ${result.value.meta.configCount} 个配置 / ${result.value.meta.seriesCount} 个车系`);
-    } else {
-      finders[catalog].showError();
-      missing.push(label);
-    }
+    if (result.status !== 'fulfilled') missing.push(['家用车','性能车','补充车型'][index]);
   });
-  cars = catalogs.flatMap(catalog=>catalogData[catalog]?.cars || []);
+  cars = mergeCatalogs(results.map(result=>result.status === 'fulfilled' ? result.value : null));
+  for (const catalog of ['family','performance']) {
+    const pool = cars.filter(car=>car.catalog === catalog);
+    if (pool.length) {
+      const payload = {meta:{configCount:pool.length,seriesCount:new Set(pool.map(car=>car.seriesId)).size},cars:pool};
+      catalogData[catalog] = payload;
+      finders[catalog].setData(payload);
+      descriptions.push(`${catalog === 'family' ? '家用车' : '性能车'} ${payload.meta.configCount} 个配置 / ${payload.meta.seriesCount} 个车系`);
+    } else finders[catalog].showError();
+  }
+  const extra = cars.filter(car=>car.catalog === 'supplemental');
+  if (extra.length) descriptions.push(`补充资料 ${extra.length} 个配置`);
   selection.setCars(cars,missing.length > 0);
   $('scope-count').textContent = descriptions.join(' · ') || '车型资料暂时无法加载';
   const dates = cars.map(car=>car.verifiedDate).sort();
@@ -291,15 +291,16 @@ function renderVehicle(car) {
   const identity = element('div');
   const title = element('h3',car.model);
   title.id = 'vehicle-detail-title';
-  identity.append(element('p',`${car.catalog === 'performance' ? '性能车' : '普通家用车'} · ${car.brand} · ${car.year}年款`,'car-brand'),title,element('p',car.trim,'trim'));
+  identity.append(element('p',`${catalogLabel(car)} · ${car.brand} · ${car.year}年款`,'car-brand'),title,element('p',car.trim,'trim'));
   const price = element('div',money(car.priceYuan),'price');
-  price.append(element('small','万元 · 厂商指导价'));
+  price.append(element('small',car.priceYuan === null ? '国内指导价未公布' : car.saleStatus === '停售' ? '万元 · 历史指导价' : '万元 · 厂商指导价'));
   heading.append(identity,price);
   const tags = element('div',null,'vehicle-tags');
   for (const tag of [car.powerRaw,car.body,`标准${car.seats}座`,car.saleStatus]) tags.append(element('span',tag));
   article.append(heading,tags,selection.actions(car));
   if (car.batteryRental) article.append(rentalWarning(car));
   if (car.saleStatus === '停产在售') article.append(element('p','来源标注停产在售，实际库存及可订购性需向渠道确认。','notice'));
+  if (car.raw['配置核验说明']) article.append(element('p',car.raw['配置核验说明'],'notice'));
   article.append(element('p','厂商指导价，税费、保险、选装及电池租用等费用另计。','reason'),detail(car,true));
   $('vehicle-detail').replaceChildren(article);
   observeReveal($('vehicle-detail'));
@@ -318,11 +319,12 @@ function renderSearch() {
   const nodes = shown.map(group => {
     const first = group[0];
     const section = element('section',null,'series-result');
-    const categories = [...new Set(group.map(car=>car.catalog === 'performance' ? '性能车' : '普通家用车'))].join(' / ');
+    const categories = [...new Set(group.map(car=>catalogLabel(car)))].join(' / ');
     section.append(element('p',`${first.brand} · ${categories}`,'car-brand'),element('h3',first.model));
-    const minimum = group[0].priceYuan;
-    const maximum = group[group.length-1].priceYuan;
-    section.append(element('p',`${group.length} 个符合查询的配置 · 指导价 ${money(minimum)}${minimum===maximum ? '' : `—${money(maximum)}`} 万元`,'series-meta'));
+    const prices = group.map(car=>car.priceYuan).filter(Number.isFinite);
+    const minimum = Math.min(...prices), maximum = Math.max(...prices);
+    const priceText = prices.length ? `指导价 ${money(minimum)}${minimum===maximum ? '' : `—${money(maximum)}`} 万元${prices.length < group.length ? '（部分配置未公布）' : ''}` : '国内指导价未公布';
+    section.append(element('p',`${group.length} 个符合查询的配置 · ${priceText}`,'series-meta'));
     const choices = element('details');
     choices.open = groups.length===1 || group.some(car=>car.id===selectedVehicleId);
     choices.append(element('summary','选择具体配置'));
@@ -331,7 +333,7 @@ function renderSearch() {
       button.type = 'button'; button.dataset.id = car.id;
       button.setAttribute('aria-pressed',String(car.id===selectedVehicleId));
       button.classList.toggle('selected',car.id===selectedVehicleId);
-      button.append(element('span',car.trim),element('span',`${money(car.priceYuan)}万元 · ${car.seats}座${car.batteryRental ? ' · 电池租用' : ''}`));
+      button.append(element('span',car.trim),element('span',`${car.priceYuan === null ? '指导价未公布' : `${money(car.priceYuan)}万元`} · ${car.seats}座${car.batteryRental ? ' · 电池租用' : ''}`));
       button.addEventListener('click',()=>renderVehicle(car));
       choices.append(button);
     }
